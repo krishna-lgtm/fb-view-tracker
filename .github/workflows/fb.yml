@@ -7,6 +7,9 @@ on:
       test_url:
         description: "Optional: one Facebook video link to test (prints result, writes nothing)"
         required: false
+      test_list:
+        description: "Optional: set to 1 to list a profile's latest posts instead"
+        required: false
 concurrency:
   group: fb-views
   cancel-in-progress: false
@@ -25,6 +28,7 @@ jobs:
           APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
           FB_SECRET: ${{ secrets.FB_SECRET }}
           TEST_URL: ${{ github.event.inputs.test_url }}
+          TEST_LIST: ${{ github.event.inputs.test_list }}
         run: |
           if [ -z "$TEST_URL" ] && [ -z "$APPS_SCRIPT_URL" ]; then echo "Sheet link not set yet, skipping"; exit 0; fi
           python fb_check.py

@@ -28,7 +28,14 @@ def check(link):
 def main():
     test = os.environ.get("TEST_URL", "").strip()
     if test:
-        print(json.dumps(check(test)))
+        for u in test.split():
+            if os.environ.get("TEST_LIST"):
+                p = subprocess.run(["yt-dlp", "--flat-playlist", "--playlist-end", "5", "--no-warnings",
+                                    "--print", "%(id)s | %(timestamp)s | %(view_count)s | %(title).60s", u],
+                                   capture_output=True, text=True, timeout=180)
+                print("LIST", u, "->", (p.stdout.strip() or p.stderr.strip().splitlines()[-1:]))
+            else:
+                print("VIDEO", u, "->", json.dumps(check(u)))
         return
     url, key = os.environ["APPS_SCRIPT_URL"], os.environ["FB_SECRET"]
     with urllib.request.urlopen(url + "?key=" + urllib.parse.quote(key), timeout=60) as r:
