@@ -1,4 +1,4 @@
-name: Facebook views
+name: TikTok and Facebook views
 on:
   schedule:
     - cron: "*/5 * * * *"
@@ -31,4 +31,4 @@ jobs:
           TEST_LIST: ${{ github.event.inputs.test_list }}
         run: |
           if [ -z "$TEST_URL" ] && [ -z "$APPS_SCRIPT_URL" ]; then echo "Sheet link not set yet, skipping"; exit 0; fi
-          python fb_check.py
+          python checker.py
