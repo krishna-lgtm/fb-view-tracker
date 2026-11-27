@@ -7,6 +7,7 @@ Test mode: set TEST_URL to read one video and print it (no sheet needed).
 """
 import json
 import os
+import re
 import subprocess
 import urllib.parse
 import urllib.request
@@ -22,7 +23,17 @@ def check(link):
     if d.get("view_count") is None:
         return {"error": "no view count on the page"}
     return {"id": d.get("id"), "views": d.get("view_count"), "likes": d.get("like_count"),
-            "comments": d.get("comment_count"), "posted": d.get("timestamp")}
+            "comments": d.get("comment_count"), "posted": d.get("timestamp"),
+            "shown": shown_views(d.get("title") or "")}
+
+
+def shown_views(title):
+    """Facebook puts the displayed count in the page title, e.g. '59K views · 913 reactions'."""
+    m = re.search(r"([\d.,]+)\s*([KM]?)\s+views", title)
+    if not m:
+        return None
+    n = float(m.group(1).replace(",", ""))
+    return int(round(n * {"": 1, "K": 1_000, "M": 1_000_000}[m.group(2)]))
 
 
 def main():
