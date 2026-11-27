@@ -1,0 +1,30 @@
+name: Facebook views
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      test_url:
+        description: "Optional: one Facebook video link to test (prints result, writes nothing)"
+        required: false
+concurrency:
+  group: fb-views
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -U yt-dlp
+      - name: Check Facebook videos
+        env:
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+          FB_SECRET: ${{ secrets.FB_SECRET }}
+          TEST_URL: ${{ github.event.inputs.test_url }}
+        run: |
+          if [ -z "$TEST_URL" ] && [ -z "$APPS_SCRIPT_URL" ]; then echo "Sheet link not set yet, skipping"; exit 0; fi
+          python fb_check.py
