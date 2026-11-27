@@ -44,7 +44,7 @@ def read_video(link):
         return {"error": "no view count on the page"}
     return {"id": d.get("id"), "views": d.get("view_count"), "likes": d.get("like_count"),
             "comments": d.get("comment_count"), "shares": d.get("repost_count"),
-            "posted": d.get("timestamp"), "uploader": d.get("uploader") or d.get("channel"),
+            "posted": d.get("timestamp"), "uploader": d.get("uploader") or d.get("channel"), "uploader_id": d.get("uploader_id"),
             "shown": shown_views(d.get("title")) if "facebook" in link else None}
 
 
