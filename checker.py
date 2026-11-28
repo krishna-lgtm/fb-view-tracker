@@ -64,7 +64,17 @@ def main():
     if test:
         for u in test.split():
             if os.environ.get("TEST_LIST"):
-                print("LIST", u, "->", json.dumps(tiktok_latest(u.rstrip("/").split("@")[-1])[:3])[:600])
+                handle = u.rstrip("/").split("@")[-1]
+                n = int(os.environ.get("TEST_N") or 3)
+                if n <= 3:
+                    print("LIST", u, "->", json.dumps(tiktok_latest(handle)[:3])[:600])
+                else:  # full profile dump for creator research
+                    d = ytdlp_json(["--flat-playlist", "--playlist-end", str(n), "-J", f"https://www.tiktok.com/@{handle}"], timeout=400)
+                    keep = ("id", "timestamp", "duration", "view_count", "like_count", "comment_count", "repost_count",
+                            "save_count", "title", "description", "track", "uploader", "channel")
+                    print("PROFILE", json.dumps({k: d.get(k) for k in ("id", "title", "description", "channel", "uploader", "channel_follower_count")}))
+                    for e in d.get("entries") or []:
+                        print("POST", json.dumps({k: e.get(k) for k in keep}, ensure_ascii=False))
             else:
                 print("VIDEO", u, "->", json.dumps(read_video(u)))
         return

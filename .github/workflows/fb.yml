@@ -10,6 +10,9 @@ on:
       test_list:
         description: "Optional: set to 1 to list a profile's latest posts instead"
         required: false
+      test_n:
+        description: "Optional: with test_list, how many posts to list in full (research)"
+        required: false
 concurrency:
   group: fb-views
   cancel-in-progress: false
@@ -29,6 +32,7 @@ jobs:
           FB_SECRET: ${{ secrets.FB_SECRET }}
           TEST_URL: ${{ github.event.inputs.test_url }}
           TEST_LIST: ${{ github.event.inputs.test_list }}
+          TEST_N: ${{ github.event.inputs.test_n }}
         run: |
           if [ -z "$TEST_URL" ] && [ -z "$APPS_SCRIPT_URL" ]; then echo "Sheet link not set yet, skipping"; exit 0; fi
           python checker.py
