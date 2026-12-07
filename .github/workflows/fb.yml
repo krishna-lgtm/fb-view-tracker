@@ -57,4 +57,9 @@ jobs:
         if: always() && steps.loop.outputs.skip != '1' && github.event.inputs.test_url == ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run fb.yml --ref main -R "$GITHUB_REPOSITORY"
+        run: |
+          for i in 1 2 3; do
+            gh workflow run fb.yml --ref main -R "$GITHUB_REPOSITORY" && { echo "Next run started"; exit 0; }
+            echo "Try $i failed, retrying in 20 s"; sleep 20
+          done
+          echo "Could not start the next run; the sheet's watchdog will restart the job"; exit 1
