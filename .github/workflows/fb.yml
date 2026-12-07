@@ -40,7 +40,7 @@ jobs:
           TEST_N: ${{ github.event.inputs.test_n }}
           SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
           SLACK_USER: ${{ secrets.SLACK_USER }}
-          HANDOVER_SECS: "1200"   # TEST: hand over every 20 min. Normal: 19800 (5.5 h)
+          HANDOVER_SECS: "19800"   # hand over to a fresh run every 5.5 h (GitHub stops a job at 6 h)
         run: |
           if [ -n "$TEST_URL" ]; then python checker.py; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           if [ -z "$APPS_SCRIPT_URL" ]; then echo "Sheet link not set yet, skipping"; echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0; fi

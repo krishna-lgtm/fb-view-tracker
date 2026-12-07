@@ -86,6 +86,19 @@ def shown_views(title):
 
 
 def read_video(link):
+    """Read once; if that fails quickly, wait 30 s and try once more, so a one-off hiccup
+    from TikTok/Facebook does not cost a reading or send an alert. A slow failure (over
+    60 s, e.g. a timeout) is not retried, so the 5-minute rhythm is kept."""
+    started = time.time()
+    res = read_once(link)
+    if res.get("error") and time.time() - started < 60:
+        print("retrying in 30 s after:", res["error"][:120])
+        time.sleep(30)
+        res = read_once(link)
+    return res
+
+
+def read_once(link):
     try:
         d = ytdlp_json(["-J", link])
     except Exception as e:  # noqa: BLE001 - report any failure as a reading error
