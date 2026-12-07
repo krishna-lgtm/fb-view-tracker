@@ -6,15 +6,65 @@ Every run (every 5 minutes):
        watch: creators whose TikTok profile should be checked for a new Zobaze post
   2. Reads counts with yt-dlp, lists TikTok profiles with yt-dlp.
   3. Posts readings and newly found videos back to the sheet.
-Secrets (GitHub Actions secrets): APPS_SCRIPT_URL, FB_SECRET.
+Secrets (GitHub Actions secrets): APPS_SCRIPT_URL, FB_SECRET, SLACK_TOKEN, SLACK_USER.
+Also watches the sheet: if the sheet stops answering, or its own 5-minute timer stops, KK gets a Slack DM from here
+(the sheet cannot report its own death).
 Test mode: TEST_URL = space-separated links; TEST_LIST=1 lists profiles instead.
 """
 import json
 import os
 import re
 import subprocess
+import time
 import urllib.parse
 import urllib.request
+
+
+STATE = os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "tracker_watch.json")
+SHEET_TIMER_LATE_MIN = 12   # the sheet's timer runs every 5 minutes; 12 = it missed a run
+
+
+def slack(text):
+    token, user = os.environ.get("SLACK_TOKEN"), os.environ.get("SLACK_USER")
+    print("ALERT:", text)
+    if not token or not user:
+        return
+    req = urllib.request.Request("https://slack.com/api/chat.postMessage",
+                                 data=json.dumps({"channel": user, "text": "[GitHub watchdog] " + text}).encode(),
+                                 headers={"Content-Type": "application/json; charset=utf-8", "Authorization": "Bearer " + token})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            d = json.load(r)
+        if not d.get("ok"):
+            print("slack error:", d.get("error"))
+    except Exception as e:  # noqa: BLE001
+        print("slack error:", e)
+
+
+def load_state():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001
+        return {"sheet_fails": 0, "alerted": []}
+
+
+def save_state(st):
+    with open(STATE, "w") as f:
+        json.dump(st, f)
+
+
+def problem(st, key, text):
+    """Alert once per problem; 'fixed' messages come from all_clear()."""
+    if key not in st["alerted"]:
+        slack(text)
+        st["alerted"].append(key)
+
+
+def all_clear(st, key, text):
+    if key in st["alerted"]:
+        slack(text)
+        st["alerted"].remove(key)
 
 
 def ytdlp_json(args, timeout=150):
@@ -80,10 +130,31 @@ def main():
         return
 
     url, key = os.environ["APPS_SCRIPT_URL"], os.environ["FB_SECRET"]
-    with urllib.request.urlopen(url + "?key=" + urllib.parse.quote(key), timeout=60) as r:
-        todo = json.load(r)
-    if todo.get("error"):
-        raise SystemExit("sheet said: " + todo["error"])
+    st = load_state()
+    try:
+        with urllib.request.urlopen(url + "?key=" + urllib.parse.quote(key), timeout=60) as r:
+            todo = json.load(r)
+        if todo.get("error"):
+            raise RuntimeError("sheet said: " + todo["error"])
+    except Exception as e:  # noqa: BLE001
+        st["sheet_fails"] += 1
+        if st["sheet_fails"] >= 2:  # two 5-minute checks in a row
+            problem(st, "sheet_down", f"The Google Sheet is not answering ({e}). No views are being saved for any channel. "
+                                      "Check the sheet and Extensions → Apps Script → Executions.")
+        save_state(st)
+        raise SystemExit(f"sheet not answering: {e}")
+    st["sheet_fails"] = 0
+    all_clear(st, "sheet_down", "Fixed: the Google Sheet is answering again.")
+    last_run = (todo.get("last_run") or 0) / 1000
+    if last_run:
+        late = (time.time() - last_run) / 60
+        if late > SHEET_TIMER_LATE_MIN:
+            problem(st, "sheet_timer", f"The sheet's 5-minute timer has not run for {late:.0f} minutes. "
+                                       "Instagram and YouTube views are not being read, and the sheet's own alerts are off. "
+                                       "Check Extensions → Apps Script → Triggers and Executions.")
+        else:
+            all_clear(st, "sheet_timer", "Fixed: the sheet's 5-minute timer is running again.")
+    save_state(st)
     keyword = (todo.get("keyword") or "zobaze").lower()
     track, watch = todo.get("track", []), todo.get("watch", [])
     print(f"{len(track)} video(s) to read, {len(watch)} TikTok profile(s) to watch")
