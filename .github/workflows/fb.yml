@@ -13,26 +13,47 @@ on:
       test_n:
         description: "Optional: with test_list, how many posts to list in full (research)"
         required: false
+permissions:
+  contents: read
+  actions: write   # lets a run start the next one (hand-over below)
 concurrency:
   group: fb-views
   cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -q -U yt-dlp
-      - name: Check Facebook videos
+      - name: Read TikTok and Facebook views every 5 minutes
         env:
           APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
           FB_SECRET: ${{ secrets.FB_SECRET }}
           TEST_URL: ${{ github.event.inputs.test_url }}
           TEST_LIST: ${{ github.event.inputs.test_list }}
           TEST_N: ${{ github.event.inputs.test_n }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$TEST_URL" ] && [ -z "$APPS_SCRIPT_URL" ]; then echo "Sheet link not set yet, skipping"; exit 0; fi
-          python checker.py
+          if [ -n "$TEST_URL" ]; then python checker.py; exit 0; fi
+          if [ -z "$APPS_SCRIPT_URL" ]; then echo "Sheet link not set yet, skipping"; exit 0; fi
+          # GitHub's own 5-minute schedule is best effort (it ran about every 8 hours, Nov-Dec 2026).
+          # So one run stays alive and checks every 5 minutes while there is work. It hands over to a fresh
+          # run before GitHub's 6-hour limit, and stops after 2 hours with nothing to do (the schedule restarts it).
+          start=$(date +%s); idle=0
+          while true; do
+            tick=$(date +%s)
+            out=$(python checker.py 2>&1) || true
+            echo "[$(date -u +%H:%M) UTC] $out"
+            if echo "$out" | grep -q "0 video(s) to read, 0 TikTok profile(s) to watch"; then idle=$((idle+1)); else idle=0; fi
+            if [ "$idle" -ge 24 ]; then echo "Nothing to do for 2 hours, stopping"; exit 0; fi
+            if [ $(( $(date +%s) - start )) -ge 19800 ]; then
+              echo "5.5 hours done, handing over to a fresh run"
+              gh workflow run fb.yml --ref main -R "$GITHUB_REPOSITORY"
+              exit 0
+            fi
+            wait=$(( tick + 300 - $(date +%s) )); [ "$wait" -gt 0 ] && sleep "$wait"
+          done
