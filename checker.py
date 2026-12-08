@@ -15,6 +15,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -98,7 +99,64 @@ def read_video(link):
     return res
 
 
+FB_LIST_VIDEO = re.compile(r'\\"video_id\\":\\"(\d+)\\"')
+
+
+def ytdlp_page(link, timeout=150):
+    """yt-dlp details plus the raw page it read (Facebook keeps the play counts there)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        p = subprocess.run(["yt-dlp", "--no-warnings", "--skip-download", "--write-pages", "-J", link],
+                           capture_output=True, text=True, timeout=timeout, cwd=tmp)
+        if p.returncode != 0:
+            lines = p.stderr.strip().splitlines() or ["yt-dlp failed"]
+            raise RuntimeError(lines[-1][:200])
+        html = "".join(open(os.path.join(tmp, f), encoding="utf-8", errors="ignore").read()
+                       for f in os.listdir(tmp) if f.endswith(".dump"))
+    return json.loads(p.stdout), html
+
+
+def fb_video_list(html):
+    """{video id: play count} from the creator's video list on a Facebook video page.
+    The list never includes the page's own video, so we read it from another video's page."""
+    out, hits = {}, [(m.start(), m.group(1)) for m in FB_LIST_VIDEO.finditer(html)]
+    for k, (pos, vid) in enumerate(hits):
+        end = hits[k + 1][0] if k + 1 < len(hits) else pos + 6000
+        m = re.search(r'"play_count":(\d+)', html[pos:min(end, pos + 6000)])
+        if m and vid not in out:
+            out[vid] = int(m.group(1))
+    return out
+
+
+def read_facebook(link):
+    """Facebook: views from the video's own page (as before) plus plays from the creator's
+    video list, read from another of her videos' pages (8 Dec 2026, per KK). Plays go to the
+    sheet's "Plays (Facebook)" column, so if Facebook hides the view count we still have plays."""
+    d, html = ytdlp_page(link)
+    vid = str(d.get("id") or "")
+    plays = None
+    for other in [v for v in fb_video_list(html) if v != vid][:3]:
+        try:
+            _, h2 = ytdlp_page(f"https://www.facebook.com/watch/?v={other}")
+        except Exception as e:  # noqa: BLE001 - try the next video in the list
+            print("list page failed", other, str(e)[:120])
+            continue
+        plays = fb_video_list(h2).get(vid)
+        if plays is not None:
+            break
+    if d.get("view_count") is None and plays is None:
+        return {"error": "no view count on the page"}
+    return {"id": vid, "views": d.get("view_count"), "likes": d.get("like_count"), "comments": d.get("comment_count"),
+            "shares": d.get("repost_count"), "posted": d.get("timestamp"),
+            "uploader": d.get("uploader") or d.get("channel"), "uploader_id": d.get("uploader_id"),
+            "shown": plays}
+
+
 def read_once(link):
+    if "facebook.com" in link or "fb.watch" in link:
+        try:
+            return read_facebook(link)
+        except Exception as e:  # noqa: BLE001
+            return {"error": str(e)}
     try:
         d = ytdlp_json(["-J", link])
     except Exception as e:  # noqa: BLE001 - report any failure as a reading error
